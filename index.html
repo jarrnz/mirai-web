@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: wss:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<meta name="theme-color" content="#edf1f0" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#10191b" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mirai"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Mirai</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>Mirai</h1><button id="openAudio" aria-haspopup="dialog">iPhone</button><button id="openSettings" aria-haspopup="dialog">Settings</button></header>
+<p id="install" hidden>To install, tap <b>Share</b>, then <b>Add to Home Screen</b>. Then open Mirai from its icon.</p>
+<main id="messages" role="log" aria-label="Conversation"></main>
+<footer>
+ <p id="status" role="status"></p>
+ <form id="composer"><textarea id="input" rows="1" maxlength="3000" placeholder="Message Mirai" aria-label="Message"></textarea><button aria-label="Send">Send</button></form>
+ <button id="talk" class="main">Talk</button>
+ <p id="mode"></p>
+</footer>
+
+<dialog id="audio" aria-labelledby="audioTitle"><div class="bar"><h2 id="audioTitle">Headset audio</h2><button data-close>Done</button></div>
+ <p>Connect your glasses in iPhone Settings › Bluetooth first. These tests are free. Nothing is sent or saved.</p>
+ <button id="find" class="main">Find my glasses</button>
+ <fieldset id="devices"><legend>Talk and listen with</legend></fieldset>
+ <dl><dt>Microphone in use</dt><dd id="inUse">Off</dd><dt>Sound output</dt><dd>Chosen by iOS. Safari does not tell web apps its name.</dd></dl>
+ <div class="row"><button id="chime">Play a chime</button><button id="echo">Record and play back</button><button id="stopTest" class="stop" hidden>Stop</button></div>
+ <p id="step" role="status"></p><progress id="level" max="1" value="0" hidden aria-label="Microphone level"></progress>
+ <div id="results"></div>
+ <button id="share" hidden>Share test report</button>
+ <p class="note">For a real test, put the phone across the room and speak quietly. If the sound comes from the phone, open Control Center during the test and choose the glasses.</p>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settingsTitle"><div class="bar"><h2 id="settingsTitle">Settings</h2><button data-close>Done</button></div>
+ <h3>Assistant</h3>
+ <label>Text model<select id="model"><option value="gpt-6.1-terra">GPT-6.1 Terra · everyday</option><option value="gpt-6.3-astra">GPT-6.3 Astra · advanced reasoning</option></select></label>
+ <label>Voice<select id="voice"><option value="marin">Marin</option><option value="cedar">Cedar</option><option value="sage">Sage</option><option value="coral">Coral</option></select></label>
+ <label>Length<select id="length"><option>Brief</option><option>Balanced</option><option>Detailed</option></select></label>
+ <label>Translate to<select id="language"><option>Off</option><option>English</option><option>Spanish</option><option>French</option><option>German</option><option>Japanese</option><option>Italian</option><option>Korean</option><option>Chinese</option><option>Portuguese</option></select></label>
+ <label>Read replies aloud<input type="checkbox" id="speak"></label>
+ <p class="note">Live voice always uses GPT-Realtime-2.1. Astra answers typed messages.</p>
+ <h3>Memory and privacy</h3>
+ <label>Save chat on this iPhone<input type="checkbox" id="save"></label>
+ <label>Send recent live chat as context<input type="checkbox" id="shareContext"></label>
+ <p class="note">Practice chat is never sent. Saved chat is not encrypted by Mirai, so leave saving off on a shared phone.</p>
+ <button id="erase" class="stop">Delete conversation</button>
+ <h3>Live AI</h3>
+ <p class="note">Optional and paid. It needs your own relay, which has not been set up. ChatGPT Plus does not cover it.</p>
+ <div id="unpaired"><label class="wide">Relay address<input id="relay" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://"></label>
+ <label class="wide">Pairing token, never an OpenAI key<input id="token" type="password" autocomplete="off"></label><label class="wide">New passcode for this phone, 8 or more characters<input id="passcode" type="password" autocomplete="off"></label><button id="pair">Pair relay</button></div>
+ <div id="paired" hidden><p id="usage"></p><button id="live">Turn on live AI</button> <button id="forget">Forget relay</button></div>
+ <label>Phone limit per month, in US cents<input id="ceiling" type="number" inputmode="numeric" min="0" max="10000" step="25" value="0"></label>
+ <p class="note">Limits are Mirai’s estimates, not your bill. Set a hard limit in OpenAI’s project settings before any paid use.</p>
+</dialog>
+
+<dialog id="consent" aria-labelledby="consentText"><form method="dialog"><p id="consentText"></p><input id="unlock" type="password" autocomplete="off" aria-label="Passcode" placeholder="Passcode" hidden><div class="row"><button value="no" type="submit" formnovalidate>Cancel</button><button type="button" class="main" id="agree">I have permission</button></div></form></dialog>
+<script src="engine.js"></script><script type="module" src="app.js"></script>
+</body></html>
