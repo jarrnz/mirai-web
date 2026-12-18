@@ -13,13 +13,16 @@
 <p id="install" hidden>To install, tap <b>Share</b>, then <b>Add to Home Screen</b>. Then open Mirai from its icon.</p>
 <main id="messages" role="log" aria-label="Conversation"></main>
 <footer>
+ <p id="micState" class="mic" role="status" hidden>Microphone active</p>
  <p id="status" role="status"></p>
  <form id="composer"><textarea id="input" rows="1" maxlength="3000" placeholder="Message Mirai" aria-label="Message"></textarea><button aria-label="Send">Send</button></form>
+ <button type="button" id="fallback" hidden>Try relay audio with permission</button>
  <button id="talk" class="main">Talk</button>
  <p id="mode"></p>
 </footer>
 
 <dialog id="audio" aria-labelledby="audioTitle"><div class="bar"><h2 id="audioTitle">Headset audio</h2><button data-close>Done</button></div>
+ <p id="testMic" class="mic" role="status" hidden>Microphone active</p>
  <p>Connect your glasses in iPhone Settings › Bluetooth first. These tests are free. Nothing is sent or saved.</p>
  <button id="find" class="main">Find my glasses</button>
  <fieldset id="devices"><legend>Talk and listen with</legend></fieldset>
@@ -46,11 +49,13 @@
  <p class="note">Practice chat is never sent. Saved chat is not encrypted by Mirai, so leave saving off on a shared phone.</p>
  <button id="erase" class="stop">Delete conversation</button>
  <h3>Live AI</h3>
+ <p class="note">Use only your trusted relay. Cloudflare pairing codes work once for 15 minutes. Choose a unique local passphrase and keep it private.</p>
  <p class="note">Optional and paid. It needs your own relay, with a persistent usage ledger. ChatGPT Plus does not cover it.</p>
  <div id="unpaired"><label class="wide">Relay address<input id="relay" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://"></label>
- <label class="wide">Pairing token, never an OpenAI key<input id="token" type="password" autocomplete="off"></label><label class="wide">New Mirai passcode, 8 or more characters<input id="passcode" type="password" autocomplete="off"></label><button id="pair">Pair relay</button></div>
+ <label class="wide">One-time code or Node token · never an API key<input id="token" type="password" autocomplete="off"></label><label class="wide">Passphrase · 12+ characters for Cloudflare, 8+ for Node<input id="passcode" type="password" autocomplete="off"></label><button id="pair">Pair relay</button></div>
  <div id="paired" hidden><p id="usage"></p><button id="live">Turn on live AI</button> <button id="forget">Forget relay</button></div>
  <label>Phone limit per month, in US cents<input id="ceiling" type="number" inputmode="numeric" min="0" max="10000" step="25" value="0"></label>
+ <p class="note">Voice reserves 100¢ per attempt. Keep Mirai open while talking. No automatic paid retries.</p>
  <p class="note">Reservations limit new requests. Actual charges may exceed estimates. Project alerts may not stop spending.</p>
 </dialog>
 

@@ -16,6 +16,7 @@ export async function microphones(){
 export class Session {
   #stopped=false; #wake; #sources=new Set(); #next=0; #cleanup=[]
   onlost=()=>{}
+  onmic=()=>{}
   get stopped(){return this.#stopped}
 
   // Must be called directly from a tap, before anything is awaited.
@@ -31,6 +32,7 @@ export class Session {
     for(const order of ['before','after']){
       setSession(order==='before'?'play-and-record':'auto')
       const wanted=label&&(await microphones()).find(d=>d.label===label)
+      if(this.#stopped)throw new DOMException('Stopped','AbortError')
       this.stream=await navigator.mediaDevices.getUserMedia({audio:{
         ...(wanted?{deviceId:{exact:wanted.id}}:{}),channelCount:1,
         // iOS 27 makes sound crackle while echo cancellation is on. Headsets do their own.
@@ -38,6 +40,7 @@ export class Session {
       setSession('play-and-record')
       if(this.#stopped){this.#release();throw new DOMException('Stopped','AbortError')}
       this.track=this.stream.getAudioTracks()[0]
+      this.onmic(true)
       if(!label||this.track.label===label)break
       log('Safari offered '+(this.track.label||'an unnamed microphone'))
       if(order==='after'){
@@ -71,7 +74,7 @@ export class Session {
     silent.gain.value=0
     source.connect(this.tap).connect(silent).connect(this.context.destination)
   }
-  mute(){if(this.tap)this.tap.port.onmessage=null;this.track?.stop()}
+  mute(){if(this.tap)this.tap.port.onmessage=null;this.track?.stop();this.onmic(false)}
   play(samples,rate,done=()=>{}){
     if(this.#stopped||!samples.length)return
     const buffer=this.context.createBuffer(1,samples.length,rate)
@@ -92,7 +95,7 @@ export class Session {
     this.#next=0
     for(const s of playing)try{s.stop()}catch{}
   }
-  #release(){for(const t of this.stream?.getTracks()??[])t.stop()}
+  #release(){for(const t of this.stream?.getTracks()??[])t.stop();this.onmic(false)}
   stop(){
     if(this.#stopped)return
     this.#stopped=true

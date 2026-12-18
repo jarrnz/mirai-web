@@ -17,11 +17,20 @@ try{const saved=JSON.parse(store.get('prefs')??'{}');for(const k in defaults)if(
 let rows=prefs.save?loadRows(store.get('chat')):[]
 let locked=store.get('relay'),relay=null,usage=null,live=false,session=null,busy=false,recognizer=null,results=[],pending=null
 
+function mic(on){
+  el('micState').hidden=!on||el('audio').open
+  el('testMic').hidden=!on||!el('audio').open
+}
+function newSession(){
+  const s=new Session()
+  s.onmic=on=>{if(session===s)mic(on)}
+  return s
+}
 function say(text){el('status').textContent=text}
 function persist(){store.set('prefs',JSON.stringify(prefs));store.set('chat',prefs.save&&rows.length?JSON.stringify(rows):null)}
 function add(role,content,cloud){if(!content)return;rows=[...rows,line(role,content,cloud)].slice(-100);persist();render()}
 function render(){
-  const box=el('messages'),shown=rows.length?rows:[line('assistant','Hi, I’m Mirai. This is free practice mode, not a real AI yet. Try “What time is it?”, or tap the device button at the top to test your glasses.')]
+  const box=el('messages'),shown=rows.length?rows:[line('assistant',live?'Live AI is ready. Tap Talk to start a voice conversation.':'Hi, I’m Mirai. This is free practice mode, not a real AI yet. Try “What time is it?”, or tap the device button at the top to test your glasses.')]
   box.replaceChildren(...shown.map(r=>{
     const a=document.createElement('article')
     a.className=r.role
@@ -36,13 +45,15 @@ function render(){
   el('input').disabled=on
   el('openAudio').textContent=isPhoneMic(prefs.mic)?'iPhone':prefs.mic
   for(const id of ['openAudio','openSettings'])el(id).disabled=on
-  el('mode').textContent=live?`Live AI · ${prefs.model==='gpt-6.3-astra'?'Astra':'Terra'} · ${remaining(usage,prefs.ceiling)}¢ left`:'Free practice mode'
+  el('mode').textContent=live?`Live AI · ${session?'Realtime':prefs.model==='gpt-6.3-astra'?'Astra':'Terra'} · ${remaining(usage,prefs.ceiling)}¢ left`:'Free practice mode'
   el('unpaired').hidden=!!locked
   el('paired').hidden=!locked
   el('live').textContent=live?'Turn off live AI':'Turn on live AI'
   el('usage').textContent=usage?`Set aside this month: ${usage.used}¢ of ${usage.limit}¢. Today: ${usage.dayUsed}¢ of ${usage.dayLimit}¢. ${usage.direct?'Direct voice available.':'Relay audio only.'} Left on this phone: ${remaining(usage,prefs.ceiling)}¢.`:'Paired and locked. Turning on live AI asks for your passcode.'
 }
 function stop(message=''){
+  mic(false)
+  el('fallback').hidden=true
   pending?.abort();pending=null
   const r=recognizer;recognizer=null
   if(r){clearTimeout(r.timer);try{r.abort()}catch{}}
@@ -105,32 +116,46 @@ async function send(text,spoken=false){
     if(prefs.speak)speak(r.text)
   }catch(e){if(pending===mine){stop(e.message);refresh()}}
 }
-async function refresh(){if(relay)try{usage=await call(relay,'/usage');render()}catch{}}
+async function refresh(){
+  const current=relay
+  if(!current)return
+  try{
+    const state=await call(current,'/usage')
+    if(current===relay){usage=state;render()}
+  }catch{}
+}
 
 // Voice
-async function talk(){
+async function talk(forceRelay=false){
+  el('fallback').hidden=true
   if(busy||session||recognizer)return stop()
   if(live){
     const problem=spendingProblem(SPEECH,usage,prefs.ceiling)
     if(problem)return say(problem)
-    const direct=!!usage.direct&&prefs.transport==='auto'
+    const direct=!forceRelay&&!!usage.direct&&prefs.transport==='auto'&&!!globalThis.RTCPeerConnection
     const route=direct?'Audio streams directly to OpenAI. Your relay handles call controls and transcripts.':'Audio streams through your relay to OpenAI.'
     if(!await consent(route+' Up to 60 seconds, 8 replies and a 100¢ reservation. Start only if everyone within earshot agrees.'))return
     if(document.hidden||!live||!relay)return
-    const s=session=new Session()
+    const s=session=newSession()
     s.onlost=why=>{if(session===s)stop(why)}
     say('Connecting…');render()
     try{
       const why=await converse(relay,s,{...settings(),direct},prefs.mic||'',{listening:()=>say('Listening through '+(s.input||'the microphone')),
         line:(role,text)=>add(role,text,true),interrupted:()=>add('assistant','Reply interrupted. Its text was not saved.',false)})
       if(session===s)stop(why)
-    }catch(e){if(session===s)stop(e.name==='AbortError'?'':e.message)}
+    }catch(e){
+      if(session===s){
+        stop(e.name==='AbortError'?'':e.message)
+        if(direct&&e.name!=='AbortError'&&!document.hidden)el('fallback').hidden=false
+      }
+    }
     return refresh()
   }
   const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
   const typed='Voice typing isn’t available to this app. Tap the message box and use the microphone on the keyboard.'
   if(!Speech)return say(typed)
   if(!await consent('Safari turns your speech into text, and Apple may process the sound on its servers. Mirai does not store it. Start only if everyone within earshot agrees.'))return
+  if(document.hidden)return
   const r=recognizer=new Speech()
   r.lang='en-US';r.continuous=false;r.interimResults=false
   const fail=why=>{if(recognizer===r){log('Speech recognition: '+why);stop(why==='no-speech'?'I didn’t hear anything. Try again.':typed)}}
@@ -139,7 +164,7 @@ async function talk(){
   r.onend=()=>fail('ended without a result')
   // Some iOS versions never answer at all.
   r.timer=setTimeout(()=>fail('no response'),12000)
-  try{r.start();say('Listening…');render()}catch(e){fail(e.name)}
+  try{r.start();mic(true);say('Listening…');render()}catch(e){fail(e.name)}
 }
 
 // Headset tests
@@ -161,7 +186,7 @@ async function find(){
   if(session)return
   if(!navigator.mediaDevices?.getUserMedia)return el('step').textContent='This browser offers no microphone access. Open Mirai from its https address in Safari.'
   if(!await consent('Safari shows device names only after microphone access. Mirai opens it for a moment and records nothing.','Continue'))return
-  const s=session=new Session()
+  const s=session=newSession()
   for(const id of ['chime','echo','find'])el(id).disabled=true
   try{
     await s.openMicrophone('')
@@ -185,7 +210,7 @@ const explain=e=>e.name==='NotAllowedError'?'Microphone access is off. In iPhone
 async function test(kind){
   if(session)return
   if(kind==='echo'&&!await consent('Mirai records four seconds in memory, plays it back once and discards it. Start only if everyone within earshot agrees.'))return
-  const s=session=new Session()
+  const s=session=newSession()
   const running=on=>{for(const id of ['chime','echo','find'])el(id).disabled=on;el('stopTest').hidden=!on;el('level').hidden=!on||kind!=='echo'}
   s.onlost=why=>{el('step').textContent=why}
   running(true)
@@ -221,7 +246,7 @@ function showResults(){
 }
 async function share(){
   const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches
-  const text=report(results,events,`Mirai web 0.4.0 · ${standalone?'Home Screen app':'Safari tab'}\n${navigator.userAgent}`)
+  const text=report(results,events,`Mirai web 0.5.0 · ${standalone?'Home Screen app':'Safari tab'}\n${navigator.userAgent}`)
   try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);el('step').textContent='Report copied.'}}
   catch(e){if(e.name!=='AbortError')el('step').textContent='Could not share the report.'}
 }
@@ -229,7 +254,8 @@ async function share(){
 // Wiring
 el('composer').onsubmit=e=>{e.preventDefault();const t=el('input').value;el('input').value='';send(t)}
 el('input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();el('composer').requestSubmit()}}
-el('talk').onclick=talk
+el('talk').onclick=()=>talk()
+el('fallback').onclick=()=>talk(true)
 el('openAudio').onclick=()=>{stop();showDevices();showResults();el('audio').showModal()}
 el('openSettings').onclick=()=>{stop();render();el('settings').showModal();refresh()}
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>{stop();b.closest('dialog').close()}
@@ -247,9 +273,20 @@ el('pair').onclick=async()=>{
   const b=el('pair');b.disabled=true
   try{
     const r=checkRelay(el('relay').value.trim(),el('token').value.trim())
-    const sealed=await seal(r,el('passcode').value)
-    await call(r,'/usage')
-    locked=sealed;store.set('relay',sealed);say('Relay paired.')
+    const pass=el('passcode').value
+    el('settings').querySelectorAll('[role=alert]').forEach(p=>p.remove())
+    const oneTime=/^m5_[A-Za-z0-9_-]{43}$/.test(r.token)
+    if(oneTime){
+      if(pass.length<12)throw Error('Use at least 12 characters for Cloudflare pairing.')
+      if(!crypto.subtle)throw Error('A secure browser is required.')
+      const paired=await call(r,'/pair',{})
+      r.token=checkRelay(r.origin,paired.token).token
+    }else await call(r,'/usage')
+    const sealed=await seal(r,pass)
+    store.set('relay',sealed)
+    if(store.get('relay')!==sealed)throw Error('Storage unavailable. Enable storage and use a fresh code.')
+    locked=sealed
+    say('Relay paired.')
   }
   catch(e){alertIn(b,e.message==='Failed to fetch'||e.message==='Load failed'?'Could not reach the relay.':e.message)}
   el('token').value=el('passcode').value='';b.disabled=false;render()
@@ -266,6 +303,7 @@ el('live').onclick=async()=>{
     const r=await unseal(pairing,code),candidate=checkRelay(r.origin,r.token)
     const state=await call(candidate,'/usage')
     if(locked!==pairing||document.hidden||!el('settings').open)return
+    if(state.live===false)throw Error('Paired. The operator has not enabled paid access.')
     relay=candidate;usage=state;live=true
   }
   catch(e){relay=null;alertIn(el('forget'),e.message==='Failed to fetch'||e.message==='Load failed'?'Could not reach the relay.':e.message)}
@@ -275,7 +313,11 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(session||recognizer||busy)stop('Stopped because Mirai left the screen.')}
   else if(isPhoneMic(prefs.mic)===false)showDevices()
 })
-addEventListener('pagehide',()=>stop(null))
+addEventListener('pagehide',()=>{
+  stop(null);live=false;relay=usage=null
+  el('passcode').value=el('token').value=el('unlock').value=''
+  render()
+})
 const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches
 el('install').hidden=!(/iPhone|iPad/.test(navigator.userAgent)&&!installed)
 if('serviceWorker' in navigator&&isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{})

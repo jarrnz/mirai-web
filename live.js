@@ -11,29 +11,49 @@ export function checkRelay(address,token){
   return {origin:url.origin,token}
 }
 export async function call(relay,path,body,signal){
-  const r=await fetch(relay.origin+path,{method:body?'POST':'GET',signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',
-    headers:{Authorization:'Bearer '+relay.token,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)})
-  if(!r.ok)throw Error(messages[r.status]??'Request declined. Check the relay and model access.')
-  return r.json()
+  // Timeout ticket requests so capture cannot remain active on a stalled network.
+  const timeout=path==='/ask'?80000:12000
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  const initial=signal
+  if(initial?.aborted)cancel()
+  initial?.addEventListener('abort',cancel,{once:true})
+  signal=controller.signal
+  const timer=setTimeout(cancel,timeout)
+  try{
+    const r=await fetch(relay.origin+path,{method:body?'POST':'GET',signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',
+      headers:{Authorization:'Bearer '+relay.token,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)})
+    if(path==='/pair'&&!r.ok)throw Error(r.status===401?'Pairing code is invalid, expired or already used.':'Pairing unavailable. Check relay initialization.')
+    if(!r.ok)throw Error(messages[r.status]??'Request declined. Check the relay and model access.')
+    return await r.json()
+  }catch(e){
+    if(signal.aborted&&!initial?.aborted)throw Error('Relay timeout. Check your connection.')
+    throw e
+  }finally{clearTimeout(timer);initial?.removeEventListener('abort',cancel)}
 }
 // Runs one voice conversation until it ends. Resolves with the reason.
 export async function converse(relay,session,settings,label,on){
   if(settings.direct)return directVoice(relay,session,settings,label,on,call)
   await session.openMicrophone(label)
   // A browser cannot send the token with a WebSocket, so it trades it for a ticket that works once.
-  const {ticket}=await call(relay,'/ticket',{})
+  const {ticket,heartbeat}=await call(relay,'/ticket',{})
   if(session.stopped)throw new DOMException('Stopped','AbortError')
   const socket=new WebSocket(relay.origin.replace('http','ws')+'/voice',['mirai.v1','ticket.'+ticket])
   socket.binaryType='arraybuffer'
   const playback=new Playback()
   let last=false,lastAnswer=false,ready=false
   return new Promise((resolve,reject)=>{
-    let timer,done=false
+    let timer,controlTimer,done=false
+    const watch=()=>{
+      clearTimeout(controlTimer)
+      controlTimer=setTimeout(()=>finish('Relay connection lost. Audio stopped.',true),14000)
+    }
     const stopped=session.stop.bind(session)
     const finish=(reason,error)=>{
       if(done)return
       done=true
       clearTimeout(timer)
+      clearTimeout(controlTimer)
       socket.onclose=socket.onmessage=socket.onerror=null
       if(playback.end())on.interrupted()
       try{socket.close()}catch{}
@@ -48,10 +68,14 @@ export async function converse(relay,session,settings,label,on){
       if(lastAnswer&&!playback.accepting){tell({type:'finished'});finish('This voice session reached its eight replies.')}
     }
     timer=setTimeout(()=>finish('The relay did not answer.',true),15000)
-    socket.onopen=()=>tell({...settings,consent:true})
+    socket.onopen=()=>{
+      if(heartbeat)watch()
+      tell({...settings,consent:true})
+    }
     socket.onerror=()=>{}
     socket.onclose=e=>finish(e.reason||'The connection to the relay closed.',!ready)
     socket.onmessage=async({data})=>{
+      if(data==='ping'){socket.send('pong');watch();return}
       if(data instanceof ArrayBuffer){
         if(!playback.accepting)return
         const samples=decodePCM(data),id=playback.current

@@ -14,6 +14,9 @@ article{width:fit-content;max-width:86%;margin:0 0 10px;padding:10px 14px;border
 article.user{margin-left:auto;background:var(--accent);color:var(--on)}article small{display:block;margin-top:4px;opacity:.8;font-size:13px}
 footer{padding:4px 16px calc(10px + env(safe-area-inset-bottom))}#status,#mode{margin:4px 0;font-size:14px;color:var(--sub);text-align:center}#status{min-height:20px;color:var(--fg)}
 #composer{display:flex;gap:8px;margin-bottom:8px}textarea{flex:1;min-width:0;resize:none;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);max-height:120px}
+.mic{width:fit-content;margin:4px auto;padding:4px 12px;border-radius:100px;font-size:14px;font-weight:600;background:var(--bad);color:var(--bg)}
+.mic::before{content:"●";margin-right:7px}
+#fallback{width:100%;margin-bottom:8px;color:var(--accent);border-color:var(--accent)}
 #talk{width:100%;min-height:54px;font-size:19px;border-radius:16px}#talk.stop{background:var(--bad);border-color:var(--bad);color:var(--bg)}
 dialog{width:min(560px,100%);max-width:100%;max-height:100%;border:0;border-radius:18px;padding:18px;background:var(--bg);color:var(--fg)}dialog::backdrop{background:#0009}
 #audio,#settings{height:100%;margin:0 auto;border-radius:0;padding:calc(14px + env(safe-area-inset-top)) 18px calc(24px + env(safe-area-inset-bottom))}

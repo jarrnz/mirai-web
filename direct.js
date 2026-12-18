@@ -15,11 +15,13 @@ export async function directVoice(relay,session,settings,label,on,call){
   const stop=session.stop.bind(session)
   return new Promise((resolve,reject)=>{
     let ws,done=false,ready=false,answered=false,muted=false
+    let controlTimer
     let timer=setTimeout(()=>finish('Direct voice setup timed out.',true),26000)
     function finish(reason='',error=false){
       if(done)return
       done=true
       clearTimeout(timer)
+      clearTimeout(controlTimer)
       abort.abort()
       pc.ontrack=pc.onconnectionstatechange=null
       if(ws){
@@ -41,7 +43,7 @@ export async function directVoice(relay,session,settings,label,on,call){
       on.listening()
     }
     pc.onconnectionstatechange=()=>{
-      if(['failed','closed','disconnected'].includes(pc.connectionState))finish('Direct audio disconnected.')
+      if(['failed','closed','disconnected'].includes(pc.connectionState))finish('Direct audio disconnected.',true)
       else connected()
     }
     pc.ontrack=e=>{
@@ -67,13 +69,25 @@ export async function directVoice(relay,session,settings,label,on,call){
       if(done)return
       await pc.setLocalDescription(offer)
       if(done)return
-      const {ticket}=await call(relay,'/ticket',{},abort.signal)
+      const {ticket,heartbeat}=await call(relay,'/ticket',{},abort.signal)
       if(done)return
       ws=new WebSocket(relay.origin.replace('http','ws')+'/direct',['mirai.v1','ticket.'+ticket])
-      ws.onopen=()=>ws.send(JSON.stringify({...settings,consent:true,sdp:offer.sdp}))
+      const watch=()=>{
+        clearTimeout(controlTimer)
+        controlTimer=setTimeout(()=>finish('Voice control lost. Audio stopped.',true),14000)
+      }
+      ws.onopen=()=>{
+        if(heartbeat)watch()
+        ws.send(JSON.stringify({...settings,consent:true,sdp:offer.sdp}))
+      }
       ws.onclose=e=>finish(e.reason||'Voice control disconnected.',!ready)
       ws.onmessage=async({data})=>{
         try{
+          if(data==='ping'){
+            ws.send('pong')
+            watch()
+            return
+          }
           const x=JSON.parse(data)
           if(x.type==='answer'&&!answered){
             clearTimeout(timer)
