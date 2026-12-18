@@ -1,4 +1,5 @@
 // The paid path. Nothing here runs until a relay is paired and live mode is turned on.
+import {directVoice} from './direct.js'
 import {Playback,Resampler,encodePCM,decodePCM,RATE} from './core.js'
 
 const messages={401:'Check your relay token.',402:'Mirai’s spending limit for today or this month does not cover this request.',409:'Another request is in progress.',429:'Provider limit reached. Try later.'}
@@ -17,6 +18,7 @@ export async function call(relay,path,body,signal){
 }
 // Runs one voice conversation until it ends. Resolves with the reason.
 export async function converse(relay,session,settings,label,on){
+  if(settings.direct)return directVoice(relay,session,settings,label,on,call)
   await session.openMicrophone(label)
   // A browser cannot send the token with a WebSocket, so it trades it for a ticket that works once.
   const {ticket}=await call(relay,'/ticket',{})

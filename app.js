@@ -11,7 +11,7 @@ const store={
   get(key){try{return localStorage.getItem('mirai-web-'+key)}catch{return null}},
   set(key,value){try{value===null?localStorage.removeItem('mirai-web-'+key):localStorage.setItem('mirai-web-'+key,value)}catch{say('This browser would not save that.')}}
 }
-const defaults={model:'gpt-6.1-terra',voice:'marin',length:'Brief',language:'Off',speak:false,save:false,shareContext:false,ceiling:0,mic:''}
+const defaults={model:'gpt-6.1-terra',voice:'marin',transport:'auto',length:'Brief',language:'Off',speak:false,save:false,shareContext:false,ceiling:0,mic:''}
 let prefs={...defaults}
 try{const saved=JSON.parse(store.get('prefs')??'{}');for(const k in defaults)if(typeof saved[k]===typeof defaults[k])prefs[k]=saved[k]}catch{}
 let rows=prefs.save?loadRows(store.get('chat')):[]
@@ -40,7 +40,7 @@ function render(){
   el('unpaired').hidden=!!locked
   el('paired').hidden=!locked
   el('live').textContent=live?'Turn off live AI':'Turn on live AI'
-  el('usage').textContent=usage?`Set aside this month: ${usage.used}¢ of ${usage.limit}¢. Left on this phone: ${remaining(usage,prefs.ceiling)}¢.`:'Paired and locked. Turning on live AI asks for your passcode.'
+  el('usage').textContent=usage?`Set aside this month: ${usage.used}¢ of ${usage.limit}¢. Today: ${usage.dayUsed}¢ of ${usage.dayLimit}¢. ${usage.direct?'Direct voice available.':'Relay audio only.'} Left on this phone: ${remaining(usage,prefs.ceiling)}¢.`:'Paired and locked. Turning on live AI asks for your passcode.'
 }
 function stop(message=''){
   pending?.abort();pending=null
@@ -65,7 +65,7 @@ const consent=(text,button='I have permission',secret=false)=>new Promise(resolv
   const yes=()=>{const code=el('unlock').value;el('unlock').value='';box.onclose=null;box.close('yes');resolve(secret?code:true)}
   el('agree').onclick=yes
   el('unlock').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();yes()}}
-  box.onclose=()=>resolve(false)
+  box.onclose=()=>{el('unlock').value='';resolve(false)}
   box.showModal()
 })
 
@@ -99,7 +99,7 @@ async function send(text,spoken=false){
   try{
     const r=await call(relay,'/ask',body,mine.signal)
     if(pending!==mine)return
-    usage=r.usage;pending=null;busy=false
+    usage={...r.usage,direct:usage.direct};pending=null;busy=false
     say('')
     add('assistant',r.text,true)
     if(prefs.speak)speak(r.text)
@@ -113,12 +113,15 @@ async function talk(){
   if(live){
     const problem=spendingProblem(SPEECH,usage,prefs.ceiling)
     if(problem)return say(problem)
-    if(!await consent('Your relay and OpenAI will receive up to 60 seconds of sound. This uses your paid allowance. Start only if everyone within earshot agrees.'))return
+    const direct=!!usage.direct&&prefs.transport==='auto'
+    const route=direct?'Audio streams directly to OpenAI. Your relay handles call controls and transcripts.':'Audio streams through your relay to OpenAI.'
+    if(!await consent(route+' Up to 60 seconds, 8 replies and a 100¢ reservation. Start only if everyone within earshot agrees.'))return
+    if(document.hidden||!live||!relay)return
     const s=session=new Session()
     s.onlost=why=>{if(session===s)stop(why)}
     say('Connecting…');render()
     try{
-      const why=await converse(relay,s,settings(),prefs.mic||'',{listening:()=>say('Listening through '+(s.input||'the microphone')),
+      const why=await converse(relay,s,{...settings(),direct},prefs.mic||'',{listening:()=>say('Listening through '+(s.input||'the microphone')),
         line:(role,text)=>add(role,text,true),interrupted:()=>add('assistant','Reply interrupted. Its text was not saved.',false)})
       if(session===s)stop(why)
     }catch(e){if(session===s)stop(e.name==='AbortError'?'':e.message)}
@@ -155,9 +158,11 @@ async function showDevices(){
   }))
 }
 async function find(){
+  if(session)return
   if(!navigator.mediaDevices?.getUserMedia)return el('step').textContent='This browser offers no microphone access. Open Mirai from its https address in Safari.'
   if(!await consent('Safari shows device names only after microphone access. Mirai opens it for a moment and records nothing.','Continue'))return
   const s=session=new Session()
+  for(const id of ['chime','echo','find'])el(id).disabled=true
   try{
     await s.openMicrophone('')
     el('inUse').textContent=s.input||'Not named by Safari'
@@ -170,6 +175,8 @@ async function find(){
   finally{
     await showDevices()
     s.stop();if(session===s)session=null
+    for(const id of ['chime','echo','find'])el(id).disabled=false
+    render()
     el('inUse').textContent='Off'
     if(!el('devices').querySelectorAll('input')[1])el('step').textContent='Safari lists only the iPhone microphone. Check that the glasses are connected, then try again.'
   }
@@ -214,7 +221,7 @@ function showResults(){
 }
 async function share(){
   const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches
-  const text=report(results,events,`Mirai web 0.3.0 · ${standalone?'Home Screen app':'Safari tab'}\n${navigator.userAgent}`)
+  const text=report(results,events,`Mirai web 0.4.0 · ${standalone?'Home Screen app':'Safari tab'}\n${navigator.userAgent}`)
   try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);el('step').textContent='Report copied.'}}
   catch(e){if(e.name!=='AbortError')el('step').textContent='Could not share the report.'}
 }
@@ -231,7 +238,7 @@ el('chime').onclick=()=>test('chime')
 el('echo').onclick=()=>test('echo')
 el('stopTest').onclick=()=>{session?.stop();el('step').textContent='Stopped.'}
 el('share').onclick=share
-for(const id of ['model','voice','length','language']){el(id).value=prefs[id];el(id).onchange=()=>{prefs[id]=el(id).value;persist();render()}}
+for(const id of ['model','voice','transport','length','language']){el(id).value=prefs[id];el(id).onchange=()=>{prefs[id]=el(id).value;persist();render()}}
 for(const id of ['speak','save','shareContext']){el(id).checked=prefs[id];el(id).onchange=()=>{prefs[id]=el(id).checked;persist();if(id==='save'&&prefs.save)navigator.storage?.persist?.()}}
 el('ceiling').value=prefs.ceiling
 el('ceiling').onchange=()=>{prefs.ceiling=Math.min(10000,Math.max(0,Math.round(Number(el('ceiling').value)||0)));el('ceiling').value=prefs.ceiling;document.querySelectorAll('#settings [role=alert]').forEach(p=>p.remove());persist();render()}
@@ -252,9 +259,15 @@ el('forget').onclick=()=>{stop();live=false;locked=relay=null;usage=null;store.s
 el('live').onclick=async()=>{
   if(live){live=false;relay=null;usage=null;return render()}
   if(!prefs.ceiling)return alertIn(el('forget'),'Set a phone limit above 0¢ first.')
-  const code=await consent('Live AI is paid and billed to the OpenAI account behind your relay. ChatGPT Plus does not cover it. Continue only if the account holder approved it. Enter this phone’s passcode.','Unlock',true);
+  const code=await consent('Live AI is paid and billed to the OpenAI account behind your relay. ChatGPT Plus does not cover it. Continue only if the account holder approved it. Enter your Mirai passcode.','Unlock',true);
   if(!code)return
-  try{const r=await unseal(locked,code);relay=checkRelay(r.origin,r.token);usage=await call(relay,'/usage');live=true}
+  const pairing=locked
+  try{
+    const r=await unseal(pairing,code),candidate=checkRelay(r.origin,r.token)
+    const state=await call(candidate,'/usage')
+    if(locked!==pairing||document.hidden||!el('settings').open)return
+    relay=candidate;usage=state;live=true
+  }
   catch(e){relay=null;alertIn(el('forget'),e.message==='Failed to fetch'||e.message==='Load failed'?'Could not reach the relay.':e.message)}
   render()
 }
